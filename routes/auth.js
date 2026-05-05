@@ -10,17 +10,27 @@ const SCOPES = [
   'https://www.googleapis.com/auth/userinfo.email',
 ];
 
-function createOAuth2Client() {
+// Use the explicit env var when set; otherwise derive from the live request so
+// the app works on any deployment host without extra configuration.
+// The derived URI must still be registered in Google Cloud Console.
+function getRedirectUri(req) {
+  if (process.env.GOOGLE_REDIRECT_URI) return process.env.GOOGLE_REDIRECT_URI;
+  const proto = req.headers['x-forwarded-proto'] || req.protocol;
+  return `${proto}://${req.get('host')}/auth/google/callback`;
+}
+
+function createOAuth2Client(redirectUri) {
   return new google.auth.OAuth2(
     process.env.GOOGLE_CLIENT_ID,
     process.env.GOOGLE_CLIENT_SECRET,
-    process.env.GOOGLE_REDIRECT_URI
+    redirectUri
   );
 }
 
 // Step 1 — redirect user to Google's consent screen
-router.get('/google', (_req, res) => {
-  const client = createOAuth2Client();
+router.get('/google', (req, res) => {
+  const redirectUri = getRedirectUri(req);
+  const client = createOAuth2Client(redirectUri);
   const url = client.generateAuthUrl({
     access_type: 'offline',
     scope: SCOPES,
@@ -40,7 +50,9 @@ router.get('/google/callback', async (req, res) => {
     return res.redirect('/?auth_error=missing_code');
   }
 
-  const client = createOAuth2Client();
+  // Must use the same redirectUri that was used to generate the auth URL
+  const redirectUri = getRedirectUri(req);
+  const client = createOAuth2Client(redirectUri);
 
   try {
     const { tokens } = await client.getToken(code);

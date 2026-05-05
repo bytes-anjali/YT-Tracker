@@ -3,6 +3,19 @@ const express = require('express');
 const cookieSession = require('cookie-session');
 const path = require('path');
 
+// ── Startup env-var validation ────────────────────────────────────────────────
+const REQUIRED_ENV = ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'SESSION_SECRET'];
+const missingEnv = REQUIRED_ENV.filter((k) => !process.env[k]);
+if (missingEnv.length) {
+  console.error(`[startup] Missing required environment variables: ${missingEnv.join(', ')}`);
+  console.error('[startup] Copy .env.example → .env and fill in the values.');
+  process.exit(1);
+}
+if (!process.env.GOOGLE_REDIRECT_URI) {
+  console.warn('[startup] GOOGLE_REDIRECT_URI is not set — will be derived from each incoming request.');
+  console.warn('[startup] Make sure your deployed URL is registered in Google Cloud Console → Authorized redirect URIs.');
+}
+
 const authRoutes = require('./routes/auth');
 const analyticsRoutes = require('./routes/analytics');
 
