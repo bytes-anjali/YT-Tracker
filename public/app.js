@@ -149,7 +149,7 @@ function renderDashboard() {
   const total     = results.length;
   const onTrack   = results.filter((r) => !r.error && r.status === 'On Track').length;
   const behind    = results.filter((r) => !r.error && r.status === 'Behind').length;
-  const totalMTD  = results.reduce((s, r) => s + (r.mtdViews ?? 0), 0);
+  const totalMTD  = results.reduce((s, r) => s + (r.views ?? 0), 0);
   const totalGoal = results.reduce((s, r) => s + (r.goal ?? 0), 0);
 
   $summaryStrip.innerHTML = `
@@ -162,8 +162,8 @@ function renderDashboard() {
   // Table rows
   $tbody.innerHTML = results
     .map((r) => {
-      // Lookup thumbnail from channels list for the table row
-      const ch = state.channels.find((c) => c.id === r.id);
+      // Lookup thumbnail from the channels list (keyed by id)
+      const ch = state.channels.find((c) => c.id === r.channelId);
       const thumb = ch?.thumbnail
         ? `<img class="table-thumb" src="${esc(ch.thumbnail)}" alt="" loading="lazy" />`
         : `<div class="table-thumb-ph" aria-hidden="true">📺</div>`;
@@ -174,7 +174,7 @@ function renderDashboard() {
             <td>
               <div class="channel-cell">
                 ${thumb}
-                <span class="channel-name">${esc(r.title)}</span>
+                <span class="channel-name">${esc(r.channelName)}</span>
               </div>
             </td>
             <td colspan="8" class="td-error">⚠ ${esc(r.error)}</td>
@@ -193,10 +193,10 @@ function renderDashboard() {
           <td>
             <div class="channel-cell">
               ${thumb}
-              <span class="channel-name">${esc(r.title)}</span>
+              <span class="channel-name">${esc(r.channelName)}</span>
             </div>
           </td>
-          <td class="td-num">${fmt(r.mtdViews)}</td>
+          <td class="td-num">${fmt(r.views)}</td>
           <td class="td-num">${fmt(r.goal)}</td>
           <td class="td-num">${fmt(r.currentRunRate)}/day</td>
           <td class="td-num">${reqRate}</td>
@@ -224,11 +224,12 @@ async function fetchChannels() {
   return channels;
 }
 
-async function fetchAnalytics(channelsWithGoals) {
+// goals: { [channelId]: number } — backend auto-discovers channels
+async function fetchAnalytics(goals) {
   const res = await fetch('/api/analytics', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ channels: channelsWithGoals }),
+    body: JSON.stringify({ goals }),
   });
   if (res.status === 401) throw new Error('session_expired');
   if (!res.ok) {
@@ -242,22 +243,17 @@ async function fetchAnalytics(channelsWithGoals) {
 async function calculateDashboard() {
   clearError();
 
-  // Validate that all channels have a goal
+  // Validate that all known channels have a goal before submitting
   const missing = state.channels.filter((ch) => !state.goals[ch.id]);
   if (missing.length) {
     showError(`Please set a monthly goal for: ${missing.map((c) => c.title).join(', ')}`);
     return;
   }
 
-  const channelsWithGoals = state.channels.map((ch) => ({
-    id: ch.id,
-    title: ch.title,
-    goal: state.goals[ch.id],
-  }));
-
   showLoading();
   try {
-    const { results, period } = await fetchAnalytics(channelsWithGoals);
+    // Pass goals only — backend discovers channels itself via YouTube Data API
+    const { results, period } = await fetchAnalytics(state.goals);
     state.analytics = results;
     state.period = period;
     showView('dashboard');
