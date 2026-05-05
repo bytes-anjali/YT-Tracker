@@ -14,8 +14,12 @@ const SCOPES = [
 // the app works on any deployment host without extra configuration.
 // The derived URI must still be registered in Google Cloud Console.
 function getRedirectUri(req) {
-  if (process.env.GOOGLE_REDIRECT_URI) return process.env.GOOGLE_REDIRECT_URI;
-  const proto = req.headers['x-forwarded-proto'] || req.protocol;
+  const envUri = (process.env.GOOGLE_REDIRECT_URI || '').trim();
+  if (envUri) return envUri;
+  // Some proxies set x-forwarded-proto as "https, https" — take only the first value
+  const proto = (req.headers['x-forwarded-proto'] || req.protocol)
+    .split(',')[0]
+    .trim();
   return `${proto}://${req.get('host')}/auth/google/callback`;
 }
 
@@ -27,6 +31,17 @@ function createOAuth2Client(redirectUri) {
   );
 }
 
+// Diagnostic — visit /auth/config-check to verify live redirect URI and credentials
+router.get('/config-check', (req, res) => {
+  res.json({
+    redirectUri: getRedirectUri(req),
+    clientIdSet: !!process.env.GOOGLE_CLIENT_ID,
+    clientSecretSet: !!process.env.GOOGLE_CLIENT_SECRET,
+    sessionSecretSet: !!process.env.SESSION_SECRET,
+    nodeEnv: process.env.NODE_ENV || 'development',
+  });
+});
+
 // Step 1 — redirect user to Google's consent screen
 router.get('/google', (req, res) => {
   const redirectUri = getRedirectUri(req);
@@ -34,7 +49,8 @@ router.get('/google', (req, res) => {
   const url = client.generateAuthUrl({
     access_type: 'offline',
     scope: SCOPES,
-    prompt: 'consent', // force refresh_token on every auth
+    prompt: 'consent',
+    redirect_uri: redirectUri, // explicit — overrides constructor value for safety
   });
   res.redirect(url);
 });
